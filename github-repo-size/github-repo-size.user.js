@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         GitHub Repo Size (Tokenless + Token Backup)
 // @namespace    https://github.com/omi/userscripts
-// @version      2.2.0
-// @description  Displays GitHub repository storage size (.git history + code-only size) using GitHub REST API first and Shields.io fallback. Note: unauthenticated GitHub API is rate-limited to 60 req/hr per IP (auto-falls back to Shields.io; add an optional token for 5,000 req/hr and private repos).
+// @version      2.3.0
+// @description  Shows GitHub repository size (full history + source code), the largest files/folders of the latest commit, and a shallow-clone command. GitHub REST API first, Shields.io fallback; private repos via your signed-in session. See README for rate limits.
 // @license      MIT
 // @author       omi
 // @match        https://github.com/*
@@ -14,6 +14,7 @@
 // @grant        GM_addValueChangeListener
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
+// @grant        GM_setClipboard
 // @grant        CAT_userConfig
 // @grant        window.onurlchange
 // @connect      api.github.com
@@ -26,8 +27,8 @@
 /* ==UserConfig==
 general:
   showCodeSize:
-    title: Show Code Size (Without .git)
-    description: Display HEAD code-only size alongside full .git repository storage size
+    title: Show Source Code Size
+    description: Also show the size of detected source code (GitHub Linguist) next to the full repository size
     type: checkbox
     default: true
   checkExtras:
@@ -69,9 +70,12 @@ general:
   const MAX_CACHE_ENTRIES = 400
   const RATE_LIMIT_SAFETY_MARGIN = 1
   const DEBOUNCE_MS = 80
+  // Above this full-repo size the file breakdown waits for a click (3 GB).
+  const BREAKDOWN_AUTO_MAX_KIB = 3 * 1024 * 1024
 
   const API_ENDPOINTS = Object.freeze({
     githubRepo: (owner, repo) => `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    githubTree: (owner, repo, ref) => `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
     githubLanguages: (owner, repo) => `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/languages`,
     shieldsRepo: (owner, repo) => `https://img.shields.io/github/repo-size/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}.json`,
     shieldsCode: (owner, repo) => `https://img.shields.io/github/languages/code-size/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}.json`,
@@ -405,6 +409,19 @@ general:
   }
 
   /**
+   * Adds fields to an existing cache entry without resetting its timestamp.
+   *
+   * @param {string} repoKey
+   * @param {object} patch
+   */
+  function patchCachedResult(repoKey, patch) {
+    const cache = ensureCacheLoaded()
+    if (!cache[repoKey]) return
+    Object.assign(cache[repoKey], patch)
+    GM_setValue(CACHE_KEY, JSON.stringify(cache))
+  }
+
+  /**
    * Clears both repository size cache and stored rate-limit cooldowns.
    */
   function clearAllCaches() {
@@ -695,6 +712,60 @@ general:
       kib,
       source: 'Shields.io (fallback)',
       method: 'shields',
+    }
+  }
+
+  // =========================================================================
+  // 8a. Latest-Commit File Breakdown (Git Trees API)
+  // =========================================================================
+
+  /**
+   * Lists every file of the default branch's latest commit in one call to
+   * `git/trees/HEAD?recursive=1` (1 request of the 60/hr quota) and returns
+   * the working tree total plus the largest files and top-level folders.
+   * GitHub truncates the list above ~100k entries / 7 MB, flagged as `truncated`.
+   *
+   * @param {string} owner
+   * @param {string} repo
+   * @returns {Promise<{totalBytes: number, fileCount: number, truncated: boolean, topFiles: Array<{path: string, bytes: number}>, topFolders: Array<{path: string, bytes: number}>}>}
+   */
+  async function fetchTreeBreakdown(owner, repo) {
+    if (isBucketRateLimited('unauth')) {
+      throw new RepoSizeError(ERROR_CODES.RATE_LIMIT, 'GitHub rate limit')
+    }
+
+    const data = await gmRequestJson(API_ENDPOINTS.githubTree(owner, repo, 'HEAD'), {
+      headers: { Accept: 'application/vnd.github+json' },
+      timeout: 30000,
+      onHeaders: raw => recordGitHubRateLimit('unauth', raw),
+      classifyHttp: res => classifyGitHubHttpError(res, false),
+    })
+
+    if (!Array.isArray(data?.tree)) {
+      throw new RepoSizeError(ERROR_CODES.INVALID_RESPONSE, 'Unexpected tree response')
+    }
+
+    const files = []
+    const folders = new Map()
+    let totalBytes = 0
+    for (const entry of data.tree) {
+      if (entry.type !== 'blob' || typeof entry.size !== 'number') continue
+      totalBytes += entry.size
+      files.push({ path: entry.path, bytes: entry.size })
+      const slash = entry.path.indexOf('/')
+      if (slash > 0) {
+        const top = entry.path.slice(0, slash)
+        folders.set(top, (folders.get(top) || 0) + entry.size)
+      }
+    }
+
+    const byBytes = (a, b) => b.bytes - a.bytes
+    return {
+      totalBytes,
+      fileCount: files.length,
+      truncated: Boolean(data.truncated),
+      topFiles: files.sort(byBytes).slice(0, 3),
+      topFolders: [...folders].map(([path, bytes]) => ({ path, bytes })).sort(byBytes).slice(0, 3),
     }
   }
 
@@ -1119,7 +1190,7 @@ general:
       const diff = currentResult?.kib != null ? formatDiffPct(fresh.kib, currentResult.kib) : ''
       return {
         label: `${fresh.source} (live)`,
-        valueText: `${fresh.text} (${Math.round(fresh.kib).toLocaleString()} KB) · ${elapsed()}`,
+        valueText: `${fresh.text} · ${elapsed()}`,
         diffText: diff || '',
         isMismatch: diff ? Math.abs(parseFloat(diff)) > 5 : false,
       }
@@ -1246,8 +1317,8 @@ general:
         top: calc(100% + 6px);
         left: 0;
         z-index: 100;
-        min-width: 290px;
-        max-width: 380px;
+        min-width: 320px;
+        max-width: 400px;
         padding: 12px;
         border-radius: 12px;
         font-family: var(--fontStack-sansSerif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
@@ -1355,10 +1426,72 @@ general:
         cursor: default;
       }
 
-      .gh-repo-size-note {
+      .gh-repo-size-section,
+      .gh-repo-size-clone {
         margin-top: 8px;
-        font-size: 11px;
+        padding-top: 8px;
+        border-top: 1px solid var(--borderColor-muted, var(--color-border-muted, #d8dee4));
+      }
+
+      .gh-repo-size-breakdown {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--borderColor-muted, var(--color-border-muted, #d8dee4));
+      }
+
+      .gh-repo-size-breakdown .gh-repo-size-section {
+        margin-top: 6px;
+        padding-top: 0;
+        border-top: 0;
+      }
+
+      .gh-repo-size-section-title {
+        margin-bottom: 2px;
+        font-weight: 600;
         color: var(--fgColor-muted, var(--color-fg-muted, #656d76));
+      }
+
+      .gh-repo-size-path {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        direction: rtl;
+        text-align: left;
+        font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace);
+        font-size: 11.5px;
+        color: var(--fgColor-accent, var(--color-accent-fg, #0969da));
+      }
+
+      .gh-repo-size-path + .gh-repo-size-row-val {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
+
+      .gh-repo-size-clone-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .gh-repo-size-clone-line code {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        user-select: all;
+        padding: 4px 6px;
+        border-radius: 6px;
+        font-family: var(--fontStack-monospace, ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace);
+        font-size: 11px;
+        background-color: var(--bgColor-muted, var(--color-canvas-subtle, #f6f8fa));
+        border: 1px solid var(--borderColor-muted, var(--color-border-muted, #d8dee4));
+      }
+
+      .gh-repo-size-copy {
+        flex-shrink: 0;
+        height: 24px;
       }
 
       /* Tampermonkey fallback settings modal (used only when CAT_userConfig is absent) */
@@ -1428,6 +1561,7 @@ general:
     activePopover.pop.remove()
     activePopover.badge.setAttribute('aria-expanded', 'false')
     document.removeEventListener('click', handleOutsidePopoverClick)
+    document.removeEventListener('keydown', handlePopoverKeydown)
     activePopover = null
   }
 
@@ -1503,7 +1637,7 @@ general:
     const codeCheck = document.createElement('input')
     codeCheck.type = 'checkbox'
     codeCheck.checked = config.showCodeSize
-    codeRow.append(codeCheck, document.createTextNode('Show code-only size (without .git)'))
+    codeRow.append(codeCheck, document.createTextNode('Show source code size'))
 
     const extrasRow = document.createElement('label')
     extrasRow.className = 'gh-repo-size-check'
@@ -1536,9 +1670,10 @@ general:
     activeModal = backdrop
   }
 
-  function buildPopoverRow(label, valText, diffText = '', isMismatch = false) {
+  function buildPopoverRow(label, valText, diffText = '', isMismatch = false, hint = '') {
     const row = document.createElement('div')
     row.className = 'gh-repo-size-row'
+    if (hint) row.title = hint
 
     const labelEl = document.createElement('span')
     labelEl.className = 'gh-repo-size-row-label'
@@ -1559,6 +1694,170 @@ general:
     return row
   }
 
+  /**
+   * Copies text with GM_setClipboard, falling back to the async Clipboard API.
+   *
+   * @param {string} text
+   * @returns {Promise<boolean>}
+   */
+  async function copyText(text) {
+    try {
+      if (typeof GM_setClipboard === 'function') {
+        GM_setClipboard(text, 'text')
+        return true
+      }
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+
+  /**
+   * Builds the "git clone --depth 1" box: a shallow clone downloads only the
+   * latest commit (no history), which is enough for development and much
+   * smaller than a full clone. `git fetch --unshallow` adds history later.
+   *
+   * @param {string} owner
+   * @param {string} repo
+   * @returns {HTMLElement}
+   */
+  function buildCloneBox(owner, repo) {
+    const command = `git clone --depth 1 https://github.com/${owner}/${repo}.git`
+
+    const box = document.createElement('div')
+    box.className = 'gh-repo-size-clone'
+    box.title = 'Shallow clone: latest commit only, no history. Run "git fetch --unshallow" later to get full history.'
+
+    const label = document.createElement('div')
+    label.className = 'gh-repo-size-section-title'
+    label.textContent = 'Shallow clone (latest commit only)'
+
+    const line = document.createElement('div')
+    line.className = 'gh-repo-size-clone-line'
+    const code = document.createElement('code')
+    code.textContent = command
+    code.title = command
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'gh-repo-size-btn gh-repo-size-copy'
+    copyBtn.textContent = 'Copy'
+    copyBtn.addEventListener('click', async () => {
+      const ok = await copyText(command)
+      copyBtn.textContent = ok ? 'Copied' : 'Failed'
+      setTimeout(() => { copyBtn.textContent = 'Copy' }, 1500)
+    })
+    line.append(code, copyBtn)
+    box.append(label, line)
+    return box
+  }
+
+  /**
+   * Renders one "Largest folders/files" list with links into the repo.
+   *
+   * @param {string} title
+   * @param {Array<{path: string, bytes: number}>} items
+   * @param {number} totalBytes
+   * @param {(path: string) => string} hrefFor
+   * @returns {HTMLElement|null}
+   */
+  function buildLargestList(title, items, totalBytes, hrefFor) {
+    if (!items.length) return null
+    const section = document.createElement('div')
+    section.className = 'gh-repo-size-section'
+    const heading = document.createElement('div')
+    heading.className = 'gh-repo-size-section-title'
+    heading.textContent = title
+    section.appendChild(heading)
+
+    for (const item of items) {
+      const row = document.createElement('div')
+      row.className = 'gh-repo-size-row'
+      const link = document.createElement('a')
+      link.className = 'gh-repo-size-path'
+      link.href = hrefFor(item.path)
+      link.title = item.path
+      link.textContent = item.path
+      const val = document.createElement('span')
+      val.className = 'gh-repo-size-row-val'
+      const pct = totalBytes > 0 ? ` · ${Math.round((item.bytes / totalBytes) * 100)}%` : ''
+      val.textContent = `${formatKiB(item.bytes / 1024)}${pct}`
+      row.append(link, val)
+      section.appendChild(row)
+    }
+    return section
+  }
+
+  /**
+   * Fills the breakdown container: working tree size plus the top 3 folders
+   * and files. Uses the cached breakdown when present, otherwise spends one
+   * GitHub API request and caches the outcome with the repo entry.
+   *
+   * @param {HTMLElement} container
+   * @param {string} owner
+   * @param {string} repo
+   * @param {object} currentResult
+   * @param {boolean} [manual] - True when the user clicked Scan on a huge repo.
+   */
+  async function renderBreakdown(container, owner, repo, currentResult, manual = false) {
+    const repoKey = `${owner}/${repo}`.toLowerCase()
+    const base = `https://github.com/${owner}/${repo}`
+    const encodePath = path => path.split('/').map(encodeURIComponent).join('/')
+
+    const draw = (bd) => {
+      container.innerHTML = ''
+      container.appendChild(buildPopoverRow(
+        'Latest commit',
+        `${formatKiB(bd.totalBytes / 1024)} · ${bd.fileCount.toLocaleString()} files${bd.truncated ? ' (partial)' : ''}`,
+        '',
+        false,
+        'Uncompressed size of all files in the latest commit of the default branch (what a checkout contains).',
+      ))
+      const folders = buildLargestList('Largest folders', bd.topFolders, bd.totalBytes, p => `${base}/tree/HEAD/${encodePath(p)}`)
+      const files = buildLargestList('Largest files', bd.topFiles, bd.totalBytes, p => `${base}/blob/HEAD/${encodePath(p)}`)
+      if (folders) container.appendChild(folders)
+      if (files) container.appendChild(files)
+    }
+
+    if (currentResult.breakdown) {
+      draw(currentResult.breakdown)
+      return
+    }
+
+    // Huge repos (e.g. torvalds/linux) return a 20+ MB file list; scan on demand only.
+    if (!manual && currentResult.kib > BREAKDOWN_AUTO_MAX_KIB) {
+      container.innerHTML = ''
+      const row = buildPopoverRow('Largest files', '')
+      const scanBtn = document.createElement('button')
+      scanBtn.type = 'button'
+      scanBtn.className = 'gh-repo-size-btn gh-repo-size-copy'
+      scanBtn.textContent = 'Scan (large repo, slow)'
+      scanBtn.addEventListener('click', () => renderBreakdown(container, owner, repo, currentResult, true))
+      row.querySelector('.gh-repo-size-row-val').appendChild(scanBtn)
+      container.appendChild(row)
+      return
+    }
+
+    container.innerHTML = ''
+    container.appendChild(buildPopoverRow('Latest commit', 'Scanning files…'))
+    try {
+      const bd = await fetchTreeBreakdown(owner, repo)
+      currentResult.breakdown = bd
+      patchCachedResult(repoKey, { breakdown: bd })
+      if (container.isConnected) draw(bd)
+    }
+    catch (err) {
+      if (!container.isConnected) return
+      container.innerHTML = ''
+      container.appendChild(buildPopoverRow('Largest files', err.message))
+    }
+  }
+
+  function handlePopoverKeydown(event) {
+    if (event.key === 'Escape') closePopover()
+  }
+
   function openPopover(wrap, badge, owner, repo, isPrivate, currentResult) {
     if (activePopover && activePopover.wrap === wrap) {
       closePopover()
@@ -1570,28 +1869,27 @@ general:
     pop.className = 'gh-repo-size-popover'
     pop.addEventListener('click', e => e.stopPropagation())
 
-    const hdr = document.createElement('div')
-    hdr.className = 'gh-repo-size-pop-hdr'
-    const title = document.createElement('span')
-    title.textContent = `${owner}/${repo}`
-    const closeBtn = document.createElement('button')
-    closeBtn.type = 'button'
-    closeBtn.className = 'gh-repo-size-close'
-    closeBtn.setAttribute('aria-label', 'Close')
-    closeBtn.textContent = '×'
-    closeBtn.addEventListener('click', closePopover)
-    hdr.append(title, closeBtn)
-    pop.appendChild(hdr)
-
     const body = document.createElement('div')
     if (currentResult && !currentResult.error) {
-      const exactKB = currentResult.method !== 'shields' && currentResult.kib != null
+      const exactKB = String(currentResult.method || '').startsWith('github') && currentResult.kib != null
         ? ` (${Math.round(currentResult.kib).toLocaleString()} KB)`
         : ''
-      body.appendChild(buildPopoverRow('Full repo (.git)', `${currentResult.text}${exactKB} · ${currentResult.source}`))
+      body.appendChild(buildPopoverRow(
+        'Full repo',
+        `${currentResult.text}${exactKB} · ${currentResult.source}`,
+        '',
+        false,
+        'Everything a full "git clone" downloads: all commits and history (.git). Excludes Git LFS files and release assets.',
+      ))
 
       if (currentResult.codeSize) {
-        body.appendChild(buildPopoverRow('Code only (no .git)', `${currentResult.codeSize.text} · ${currentResult.codeSize.source}`))
+        body.appendChild(buildPopoverRow(
+          'Source code',
+          `${currentResult.codeSize.text} · ${currentResult.codeSize.source}`,
+          '',
+          false,
+          'Bytes of detected programming-language files in the default branch (GitHub Linguist). Excludes docs, images, data and vendored files.',
+        ))
       }
 
       const fetchTimeText = currentResult.fromCache
@@ -1600,11 +1898,11 @@ general:
       body.appendChild(buildPopoverRow('Fetch time', fetchTimeText))
 
       if (currentResult.fallbackReason) {
-        body.appendChild(buildPopoverRow('API notice', currentResult.fallbackReason))
+        body.appendChild(buildPopoverRow('Note', `${currentResult.fallbackReason}, used Shields`))
       }
 
       const ex = currentResult.extras
-      if (ex?.hasLfs) body.appendChild(buildPopoverRow('Git LFS', 'Detected (excluded from .git size)'))
+      if (ex?.hasLfs) body.appendChild(buildPopoverRow('Git LFS', 'Detected, not counted'))
       if (ex?.submoduleCount > 0) body.appendChild(buildPopoverRow('Submodules', `${ex.submoduleCount} external`))
       if (ex?.releaseAssetsText) {
         body.appendChild(buildPopoverRow(`Release ${ex.releaseTag}`, `${ex.releaseAssetsText} (${ex.releaseAssetCount} assets)`))
@@ -1630,6 +1928,16 @@ general:
     const verifyBox = document.createElement('div')
     pop.append(body, verifyBox)
 
+    // Largest files/folders need the public Trees API ([token disabled] for private).
+    if (currentResult && !currentResult.error && !isPrivate && currentResult.method !== 'session') {
+      const breakdownBox = document.createElement('div')
+      breakdownBox.className = 'gh-repo-size-breakdown'
+      pop.appendChild(breakdownBox)
+      renderBreakdown(breakdownBox, owner, repo, currentResult)
+    }
+
+    pop.appendChild(buildCloneBox(owner, repo))
+
     const actions = document.createElement('div')
     actions.className = 'gh-repo-size-actions'
 
@@ -1645,7 +1953,8 @@ general:
     const verifyBtn = document.createElement('button')
     verifyBtn.type = 'button'
     verifyBtn.className = 'gh-repo-size-btn'
-    verifyBtn.textContent = 'Verify via API'
+    verifyBtn.textContent = 'Verify'
+    verifyBtn.title = 'Re-check the size live, bypassing the cache'
     verifyBtn.addEventListener('click', async () => {
       verifyBtn.disabled = true
       verifyBtn.textContent = 'Checking…'
@@ -1655,10 +1964,10 @@ general:
         verifyBox.appendChild(buildPopoverRow(check.label, check.valueText, check.diffText, check.isMismatch))
       }
       catch (err) {
-        verifyBox.appendChild(buildPopoverRow('Verification', err.message))
+        verifyBox.appendChild(buildPopoverRow('Verify', err.message))
       }
       verifyBtn.disabled = false
-      verifyBtn.textContent = 'Verify via API'
+      verifyBtn.textContent = 'Verify'
     })
 
     const settingsBtn = document.createElement('button')
@@ -1673,16 +1982,12 @@ general:
     actions.append(refreshBtn, verifyBtn, settingsBtn)
     pop.appendChild(actions)
 
-    const note = document.createElement('div')
-    note.className = 'gh-repo-size-note'
-    note.textContent = 'Full repo includes .git history (excludes LFS & Releases). Code only measures HEAD source files.'
-    pop.appendChild(note)
-
     wrap.appendChild(pop)
     badge.setAttribute('aria-expanded', 'true')
     activePopover = { wrap, badge, pop }
-    // Attach outside-click handler only while a popover is open.
+    // Attach outside-click / Escape handlers only while a popover is open.
     document.addEventListener('click', handleOutsidePopoverClick)
+    document.addEventListener('keydown', handlePopoverKeydown)
   }
 
   function getOrCreateBadgeElements(container) {
@@ -1787,11 +2092,11 @@ general:
       if (result.extras?.submoduleCount > 0) subParts.push(`+${result.extras.submoduleCount} sub`)
 
       const tip = [
-        `Full repo (.git): ${result.text} (${result.source}${result.fromCache ? ', cached' : ''})`,
+        `Full repo (with history): ${result.text} (${result.source}${result.fromCache ? ', cached' : ''})`,
       ]
-      if (result.codeSize) tip.push(`Code only (no .git): ${result.codeSize.text} (${result.codeSize.source})`)
-      if (result.fallbackReason) tip.push(`Fallback reason: ${result.fallbackReason}`)
-      if (result.extras?.hasLfs) tip.push('Git LFS detected (excluded from .git size)')
+      if (result.codeSize) tip.push(`Source code: ${result.codeSize.text} (${result.codeSize.source})`)
+      if (result.fallbackReason) tip.push(`Note: ${result.fallbackReason}, used Shields`)
+      if (result.extras?.hasLfs) tip.push('Git LFS detected, not counted')
       if (result.extras?.submoduleCount > 0) tip.push(`${result.extras.submoduleCount} submodule(s) excluded`)
       if (result.extras?.releaseAssetsText) tip.push(`Release ${result.extras.releaseTag}: ${result.extras.releaseAssetsText}`)
       tip.push('Click for details')
@@ -1820,7 +2125,7 @@ general:
         openPopover(liveEls.wrap, liveEls.badge, owner, repo, isPrivate, latestResult)
       }
 
-      const label = err.code === ERROR_CODES.AUTH_REQUIRED ? 'Private' : 'Size N/A'
+      const label = err.code === ERROR_CODES.AUTH_REQUIRED || (isPrivate && err.code === ERROR_CODES.NOT_FOUND) ? 'Private' : 'Size N/A'
       renderBadgeContent(liveEls.badge, {
         mainText: label,
         error: true,
