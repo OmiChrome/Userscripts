@@ -699,6 +699,94 @@ general:
   }
 
   // =========================================================================
+  // 8b. Logged-in Session Source (Private Repos, No Token)
+  // =========================================================================
+
+  // github.com/settings/repositories lists every repo the signed-in user owns
+  // or collaborates on, with its size, 30 per page and no search. One scrape
+  // fills this map for all of them, so later private repos are instant.
+  const SESSION_MAX_PAGES = 20
+  const SESSION_MAP_TTL_MS = 10 * 60 * 1000
+  let sessionSizes = { ts: 0, map: new Map(), complete: false }
+
+  /**
+   * Fetches one page of /settings/repositories with the user's own cookies
+   * (same-origin fetch) and returns `[repoKey, sizeText]` pairs.
+   *
+   * @param {number} page
+   * @returns {Promise<Array<[string, string]>>}
+   */
+  async function fetchSessionRepoPage(page) {
+    let res
+    try {
+      res = await fetch(`/settings/repositories?page=${page}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'text/html' },
+      })
+    }
+    catch {
+      throw new RepoSizeError(ERROR_CODES.NETWORK, 'Network error')
+    }
+    if (res.redirected && /\/(login|session)/.test(new URL(res.url).pathname)) {
+      throw new RepoSizeError(ERROR_CODES.AUTH_REQUIRED, 'Sign in to see private size')
+    }
+    if (!res.ok) {
+      throw new RepoSizeError(ERROR_CODES.HTTP_ERROR, `GitHub HTTP ${res.status}`, { status: res.status })
+    }
+
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html')
+    const pairs = []
+    for (const row of doc.querySelectorAll('.js-collab-repo')) {
+      const href = row.querySelector('a[href^="/"]')?.getAttribute('href') || ''
+      const parts = href.split('/').filter(Boolean)
+      if (parts.length !== 2) continue
+      const sizeMatch = (row.querySelector('.text-small')?.textContent || '')
+        .match(/(\d+(?:\.\d+)?)\s*(Bytes|B|KB|MB|GB|TB)\b/i)
+      if (sizeMatch) pairs.push([`${parts[0]}/${parts[1]}`.toLowerCase(), `${sizeMatch[1]} ${sizeMatch[2]}`])
+    }
+    return pairs
+  }
+
+  /**
+   * Looks up a repository's size from the signed-in user's repository list.
+   * Works for private repos without a token. Only covers repos the user owns
+   * or is a direct collaborator on (not repos reached via org teams).
+   *
+   * @param {string} owner
+   * @param {string} repo
+   * @returns {Promise<{text: string, kib: number, source: string, method: string}>}
+   */
+  async function fetchRepoSizeFromSession(owner, repo) {
+    const key = `${owner}/${repo}`.toLowerCase()
+    if (Date.now() - sessionSizes.ts > SESSION_MAP_TTL_MS) {
+      sessionSizes = { ts: Date.now(), map: new Map(), complete: false }
+    }
+
+    const toResult = (sizeText) => {
+      const kib = parseSizeToKiB(sizeText)
+      return { text: normalizeUnitLabel(sizeText), kib, source: 'GitHub (signed in)', method: 'session' }
+    }
+
+    if (sessionSizes.map.has(key)) return toResult(sessionSizes.map.get(key))
+
+    if (!sessionSizes.complete) {
+      let previousFirst = null
+      for (let page = 1; page <= SESSION_MAX_PAGES; page++) {
+        const pairs = await fetchSessionRepoPage(page)
+        // Pages past the end repeat the last page, so stop on a repeat.
+        if (!pairs.length || pairs[0][0] === previousFirst) break
+        previousFirst = pairs[0][0]
+        for (const [k, v] of pairs) sessionSizes.map.set(k, v)
+        if (sessionSizes.map.has(key)) return toResult(sessionSizes.map.get(key))
+        if (pairs.length < 30) break
+      }
+      sessionSizes.complete = true
+    }
+
+    throw new RepoSizeError(ERROR_CODES.NOT_FOUND, 'Not in your repo list')
+  }
+
+  // =========================================================================
   // 9. Repository Metadata and Extras Detection
   // =========================================================================
 
@@ -836,26 +924,28 @@ general:
    *
    * Priority for public repos:
    *   1. GitHub REST API (unauthenticated)
-   *   2. GitHub REST API (with configured token, if unauth failed retryably)
+   *   2. [token disabled] GitHub REST API with a token
    *   3. Shields.io (only when GitHub API failed with a retryable error)
    *
    * Priority for private repos:
-   *   1. GitHub REST API (with configured token) — NEVER falls back to Shields.io.
+   *   1. Signed-in github.com session (callSession) — NEVER falls back to Shields.io.
+   *   A public-looking repo that the API reports as 404 is also tried through
+   *   the session, in case the visibility label was not detected.
    *
    * @template T
-   * @param {{isPrivate: boolean, token: string, callGitHub: (tok: string) => Promise<T>, callShields: () => Promise<T>}} params
+   * @param {{isPrivate: boolean, token: string, callGitHub: (tok: string) => Promise<T>, callShields: () => Promise<T>, callSession?: () => Promise<T>}} params
    * @returns {Promise<{data: T, warning: string|null}>}
    */
-  async function fetchWithSourcePriority({ isPrivate, token, callGitHub, callShields }) {
+  async function fetchWithSourcePriority({ isPrivate, token, callGitHub, callShields, callSession }) {
     if (isPrivate) {
-      if (!token) {
-        throw new RepoSizeError(
-          ERROR_CODES.AUTH_REQUIRED,
-          'Private repository requires a GitHub token in Settings',
-        )
+      if (!callSession) {
+        throw new RepoSizeError(ERROR_CODES.AUTH_REQUIRED, 'Private repo')
       }
-      const data = await callGitHub(token)
+      const data = await callSession()
       return { data, warning: null }
+      // [token disabled]
+      // if (!token) throw new RepoSizeError(ERROR_CODES.AUTH_REQUIRED, 'Private repo needs a token')
+      // return { data: await callGitHub(token), warning: null }
     }
 
     // 1. Public primary: unauthenticated GitHub REST API.
@@ -866,6 +956,15 @@ general:
     }
     catch (err) {
       ghError = err
+    }
+
+    if (ghError.code === ERROR_CODES.NOT_FOUND && callSession) {
+      try {
+        return { data: await callSession(), warning: null }
+      }
+      catch {
+        throw ghError
+      }
     }
 
     // [token disabled] 2. If unauthenticated GitHub API failed in a way a token
@@ -935,9 +1034,11 @@ general:
           token: config.githubToken,
           callGitHub: tok => fetchRepoSizeFromGitHub(owner, repo, tok),
           callShields: () => fetchRepoSizeFromShields(owner, repo),
+          callSession: () => fetchRepoSizeFromSession(owner, repo),
         })
 
-        const codeSizeTask = config.showCodeSize
+        // Private code size needs the Languages API with a token ([token disabled]).
+        const codeSizeTask = config.showCodeSize && !isPrivate
           ? fetchWithSourcePriority({
               isPrivate,
               token: config.githubToken,
@@ -999,6 +1100,7 @@ general:
         token: config.githubToken,
         callGitHub: tok => fetchRepoSizeFromGitHub(owner, repo, tok),
         callShields: () => fetchRepoSizeFromShields(owner, repo),
+        callSession: () => fetchRepoSizeFromSession(owner, repo),
       })
       const apiRes = outcome.data
       const diff = currentResult?.kib != null ? formatDiffPct(currentResult.kib, apiRes.kib) : ''
@@ -1010,9 +1112,10 @@ general:
       }
     }
 
-    // Private repos must never query Shields.io; re-verify directly against GitHub API.
-    if (isPrivate) {
-      const fresh = await fetchRepoSizeFromGitHub(owner, repo, config.githubToken)
+    // Private repos must never query Shields.io; re-read the signed-in repo list.
+    if (isPrivate || currentResult.method === 'session') {
+      sessionSizes.ts = 0
+      const fresh = await fetchRepoSizeFromSession(owner, repo)
       const diff = currentResult?.kib != null ? formatDiffPct(fresh.kib, currentResult.kib) : ''
       return {
         label: `${fresh.source} (live)`,
@@ -1049,7 +1152,7 @@ general:
       }
     }
 
-    throw new RepoSizeError(ERROR_CODES.NETWORK, 'Live verification failed for both GitHub API and Shields.io')
+    throw new RepoSizeError(ERROR_CODES.NETWORK, 'GitHub and Shields both failed')
   }
 
   // =========================================================================
