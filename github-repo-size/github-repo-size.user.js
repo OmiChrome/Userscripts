@@ -43,14 +43,17 @@ general:
     min: 0
     max: 168
     unit: h
----
-token:
-  githubToken:
-    title: GitHub Access Token (Optional)
-    description: Required for private repos; raises GitHub API rate limit from 60/hr (unauthenticated) to 5,000/hr. Sent only to api.github.com.
-    type: text
-    password: true
-    default: ""
+# [token disabled] Token support is commented out for now. Private repos are
+# read through the logged-in github.com session instead. To re-enable, restore
+# this section and the blocks marked "[token disabled]" below.
+# ---
+# token:
+#   githubToken:
+#     title: GitHub Access Token (Optional)
+#     description: Raises GitHub API rate limit from 60/hr to 5,000/hr. Sent only to api.github.com.
+#     type: text
+#     password: true
+#     default: ""
  ==/UserConfig== */
 
 (function () {
@@ -141,7 +144,8 @@ token:
       showCodeSize: Boolean(readPreference('general.showCodeSize', true)),
       checkExtras: Boolean(readPreference('general.checkExtras', true)),
       cacheTtlMs: Math.max(0, Number.isFinite(hours) ? hours : 6) * 3600 * 1000,
-      githubToken: String(readPreference('token.githubToken', '')).trim(),
+      // [token disabled] githubToken: String(readPreference('token.githubToken', '')).trim(),
+      githubToken: '',
     }
   }
 
@@ -219,7 +223,7 @@ token:
     if (isRateLimit) {
       return new RepoSizeError(
         ERROR_CODES.RATE_LIMIT,
-        isAuthed ? 'GitHub API rate limit exceeded for token' : 'Unauthenticated GitHub API rate limit reached (60/hr)',
+        'GitHub rate limit',
         { status, retryableToShields: true },
       )
     }
@@ -227,7 +231,7 @@ token:
     if (status === 401) {
       return new RepoSizeError(
         ERROR_CODES.AUTH_INVALID,
-        'GitHub token is invalid or expired (HTTP 401)',
+        'GitHub auth failed (401)',
         { status, retryableToShields: !isAuthed },
       )
     }
@@ -235,7 +239,7 @@ token:
     if (status === 403) {
       return new RepoSizeError(
         ERROR_CODES.AUTH_FORBIDDEN,
-        isAuthed ? 'GitHub token lacks access to this repository (HTTP 403)' : 'GitHub API access forbidden (HTTP 403)',
+        'GitHub forbidden (403)',
         { status, retryableToShields: !isAuthed },
       )
     }
@@ -243,7 +247,7 @@ token:
     if (status === 404) {
       return new RepoSizeError(
         ERROR_CODES.NOT_FOUND,
-        'Repository not found or inaccessible (HTTP 404)',
+        'Repo not found (404)',
         { status, retryableToShields: false },
       )
     }
@@ -251,7 +255,7 @@ token:
     // 5xx and unexpected HTTP errors are transient; allow Shields.io fallback on public repos.
     return new RepoSizeError(
       ERROR_CODES.HTTP_ERROR,
-      `GitHub API returned HTTP ${status}`,
+      `GitHub HTTP ${status}`,
       { status, retryableToShields: true },
     )
   }
@@ -488,8 +492,8 @@ token:
           }
           resolve(res)
         },
-        onerror: () => reject(new RepoSizeError(ERROR_CODES.NETWORK, 'Network error while contacting server', { retryableToShields: true })),
-        ontimeout: () => reject(new RepoSizeError(ERROR_CODES.TIMEOUT, 'Request timed out', { retryableToShields: true })),
+        onerror: () => reject(new RepoSizeError(ERROR_CODES.NETWORK, 'Network error', { retryableToShields: true })),
+        ontimeout: () => reject(new RepoSizeError(ERROR_CODES.TIMEOUT, 'Timed out', { retryableToShields: true })),
       })
     })
   }
@@ -549,7 +553,7 @@ token:
     if (isBucketRateLimited(bucket)) {
       throw new RepoSizeError(
         ERROR_CODES.RATE_LIMIT,
-        isAuthed ? 'GitHub token API rate limit cooldown active' : 'Unauthenticated GitHub API rate limit reached (60/hr)',
+        'GitHub rate limit',
         { status: 429, retryableToShields: true },
       )
     }
@@ -601,7 +605,7 @@ token:
     if (isBucketRateLimited(bucket)) {
       throw new RepoSizeError(
         ERROR_CODES.RATE_LIMIT,
-        isAuthed ? 'GitHub token API rate limit cooldown active' : 'Unauthenticated GitHub API rate limit reached (60/hr)',
+        'GitHub rate limit',
         { status: 429, retryableToShields: true },
       )
     }
@@ -864,21 +868,21 @@ token:
       ghError = err
     }
 
-    // 2. If unauthenticated GitHub API failed in a way a token can fix (rate limit,
-    //    network hiccup, or private-visibility mismatch), try configured token.
+    // [token disabled] 2. If unauthenticated GitHub API failed in a way a token
+    //    can fix (rate limit, network hiccup), retry with the configured token.
     let warning = null
-    if (token && ghError.retryableToShields) {
-      try {
-        const data = await callGitHub(token)
-        return { data, warning: null }
-      }
-      catch (tokenErr) {
-        ghError = tokenErr
-        if (tokenErr.code === ERROR_CODES.AUTH_INVALID || tokenErr.code === ERROR_CODES.AUTH_FORBIDDEN) {
-          warning = tokenErr.message
-        }
-      }
-    }
+    // if (token && ghError.retryableToShields) {
+    //   try {
+    //     const data = await callGitHub(token)
+    //     return { data, warning: null }
+    //   }
+    //   catch (tokenErr) {
+    //     ghError = tokenErr
+    //     if (tokenErr.code === ERROR_CODES.AUTH_INVALID || tokenErr.code === ERROR_CODES.AUTH_FORBIDDEN) {
+    //       warning = tokenErr.message
+    //     }
+    //   }
+    // }
 
     // Do not conceal genuine missing repositories (404) with third-party fallbacks.
     if (!ghError.retryableToShields) {
@@ -893,10 +897,10 @@ token:
         warning: warning || ghError.message,
       }
     }
-    catch (shieldsErr) {
+    catch {
       throw new RepoSizeError(
         ghError.code,
-        `${ghError.message}; Shields.io fallback also failed (${shieldsErr.message})`,
+        `${ghError.message}; Shields failed too`,
       )
     }
   }
@@ -1369,15 +1373,16 @@ token:
     })
     hdr.append(title, closeBtn)
 
-    const tokenField = document.createElement('div')
-    tokenField.className = 'gh-repo-size-field'
-    const tokenLabel = document.createElement('label')
-    tokenLabel.textContent = 'GitHub Access Token (optional)'
-    const tokenInput = document.createElement('input')
-    tokenInput.type = 'password'
-    tokenInput.value = config.githubToken
-    tokenInput.placeholder = 'ghp_... (only sent to api.github.com)'
-    tokenField.append(tokenLabel, tokenInput)
+    // [token disabled]
+    // const tokenField = document.createElement('div')
+    // tokenField.className = 'gh-repo-size-field'
+    // const tokenLabel = document.createElement('label')
+    // tokenLabel.textContent = 'GitHub Access Token (optional)'
+    // const tokenInput = document.createElement('input')
+    // tokenInput.type = 'password'
+    // tokenInput.value = config.githubToken
+    // tokenInput.placeholder = 'ghp_... (only sent to api.github.com)'
+    // tokenField.append(tokenLabel, tokenInput)
 
     const ttlField = document.createElement('div')
     ttlField.className = 'gh-repo-size-field'
@@ -1412,7 +1417,7 @@ token:
     saveBtn.textContent = 'Save'
     saveBtn.addEventListener('click', () => {
       const nextTtl = Math.min(168, Math.max(0, Number(ttlInput.value) || 0))
-      GM_setValue('token.githubToken', tokenInput.value.trim())
+      // [token disabled] GM_setValue('token.githubToken', tokenInput.value.trim())
       GM_setValue('general.cacheTtlHours', nextTtl)
       GM_setValue('general.showCodeSize', codeCheck.checked)
       GM_setValue('general.checkExtras', extrasCheck.checked)
@@ -1422,7 +1427,7 @@ token:
     })
 
     actions.appendChild(saveBtn)
-    modal.append(hdr, tokenField, ttlField, codeRow, extrasRow, actions)
+    modal.append(hdr, ttlField, codeRow, extrasRow, actions)
     backdrop.appendChild(modal)
     document.body.appendChild(backdrop)
     activeModal = backdrop
@@ -1781,7 +1786,7 @@ token:
     }
 
     if (typeof GM_addValueChangeListener === 'function') {
-      for (const key of ['general.showCodeSize', 'general.checkExtras', 'token.githubToken']) {
+      for (const key of ['general.showCodeSize', 'general.checkExtras' /* [token disabled] , 'token.githubToken' */]) {
         GM_addValueChangeListener(key, () => scheduleUpdate(true))
       }
       GM_addValueChangeListener(CACHE_KEY, (_name, _oldVal, newVal, remote) => {
@@ -1797,7 +1802,7 @@ token:
   // =========================================================================
 
   function registerMenuCommands() {
-    GM_registerMenuCommand('Open Settings (Token & Options)', openSettingsInterface)
+    GM_registerMenuCommand('Open Settings', openSettingsInterface)
 
     GM_registerMenuCommand('Refresh Current Repo Size', () => {
       const repoInfo = parseRepoFromUrl()
