@@ -31,7 +31,7 @@ Sync URLs per platform (replace `<s>` with the script folder name):
 | Platform | Sync URL | Sync mode |
 |---|---|---|
 | Greasy Fork | `https://raw.githubusercontent.com/OmiChrome/Userscripts/main/<s>/<s>.user.js` | Manual + webhook. **Never Automatic**: it would publish `main` daily. Greasy Fork's release handler matches the default-branch URL and reads the file at the tag ([source](https://github.com/greasyfork-org/greasyfork/blob/main/lib/github.rb)). |
-| ScriptCat | `https://raw.githubusercontent.com/OmiChrome/Userscripts/release/<s>/<s>.user.js` | Webhook. ScriptCat also reacts to pushes, so it must point at `release`, not `main`. |
+| ScriptCat | `https://raw.githubusercontent.com/OmiChrome/Userscripts/release/<s>/<s>.user.js` | **Auto Sync** (periodic + webhook) is safe because `release` only moves on a release. ScriptCat also reacts to pushes, so it must never point at `main`. |
 | GitHub install | same as ScriptCat | Managers check this URL for updates. |
 
 Webhooks (repo Settings → Webhooks): ScriptCat `https://scriptcat.org/api/v2/webhook/224365` (create, push,
@@ -41,6 +41,15 @@ release); Greasy Fork `https://api.greasyfork.org/en/users/843709-omi/webhook` (
 **A release publishes every script as it is at that commit**, not just the one named in the release. Before
 releasing, make sure every script on `main` is in a shippable state (or that its `@version` didn't change: both
 platforms skip unchanged code).
+
+## Published scripts
+
+| Script | Greasy Fork | ScriptCat |
+|---|---|---|
+| github-repo-size | [611094](https://greasyfork.org/en/scripts/611094-github-repo-size) | [9665](https://scriptcat.org/en/script-show-page/9665) |
+
+Both stores sync the description from `<s>/docs/greasyfork.md` (Greasy Fork: `main` URL, read at the tag; ScriptCat:
+`release` URL). Images in it must be absolute `release`-branch raw URLs.
 
 ## Releasing a script
 
@@ -68,5 +77,9 @@ platforms skip unchanged code).
 - Never `git checkout <file>` to undo one change; it reverts all uncommitted edits. Commit small and often.
 - Don't change a published script's `@name` or `@namespace`: managers treat it as a different script.
 - No tracking, no minified code, no remote code loading (Greasy Fork rules).
+- Store pages through `sctl`: on scriptcat.org, focusing a text field makes an autofill extension inject a
+  `chrome-extension://` frame and every command fails with `PAGE_NOT_AUTOMATABLE`. Reopen the tab and set values
+  with `eval` (native value setter + `input` event) instead of `fill`. The ScriptCat manage page's log tab detaches
+  the debugger.
 - Publishing, deleting, or changing webhooks/settings on Greasy Fork, ScriptCat or GitHub is outward-facing: only
   when the owner asked for it.
