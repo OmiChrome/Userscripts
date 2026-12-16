@@ -43,6 +43,13 @@ Note that `--depth 1` also implies `--single-branch`. To fetch other branches la
 
 Results are cached locally for 6 hours (configurable), so revisiting a repo makes no requests.
 
+### New repos show `~size` or "Size pending"
+
+GitHub calculates a repo's size in the background, some time after a push. Until then its API (and Shields.io,
+which reads the same value) reports **0**. The script never shows that 0: for public repos the pill shows the
+latest commit's size with a `~` (e.g. `~83.0 KB`), for private repos *Size pending*, and a repo with no commits
+shows *Empty*. A 0 result is re-checked after 10 minutes instead of being cached for hours.
+
 ### Private repos
 
 - No token is needed. The request goes to github.com with your own cookies, the same as opening that page yourself.

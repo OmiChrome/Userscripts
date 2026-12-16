@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitHub Repo Size (Tokenless + Token Backup)
 // @namespace    https://github.com/omi/userscripts
-// @version      2.4.0
+// @version      2.4.1
 // @description  Shows GitHub repository size (with full history), the largest files/folders of the latest commit, and a shallow-clone command. GitHub REST API first, Shields.io fallback; private repos via your signed-in session. See README for rate limits.
 // @license      MIT
 // @author       omi
@@ -65,6 +65,7 @@ general:
   const MAX_CACHE_ENTRIES = 400
   const RATE_LIMIT_SAFETY_MARGIN = 1
   const DEBOUNCE_MS = 80
+  const ZERO_SIZE_RECHECK_MS = 10 * 60 * 1000
   // Above this full-repo size the file breakdown waits for a click (3 GB).
   const BREAKDOWN_AUTO_MAX_KIB = 3 * 1024 * 1024
 
@@ -360,6 +361,8 @@ general:
     const cache = ensureCacheLoaded()
     const entry = cache[repoKey]
     if (!entry || Date.now() - entry.ts > ttlMs) return null
+    // GitHub reports size 0 until it has calculated it after a push; re-check soon.
+    if (entry.kib === 0 && Date.now() - entry.ts > ZERO_SIZE_RECHECK_MS) return null
     return entry
   }
 
@@ -1271,10 +1274,15 @@ general:
         font-weight: 600;
       }
 
+      /* Matches the "Which remote URL should I use?" help icon */
       .ghrs-help {
         display: inline-flex;
         color: var(--fgColor-muted, #59636e);
-        cursor: help;
+        cursor: pointer;
+      }
+
+      .ghrs-help:hover {
+        color: var(--fgColor-accent, #0969da);
       }
 
       .ghrs-clone-row {
@@ -1384,6 +1392,23 @@ general:
       }
 
       [data-ghrs-tip-align="end"]::after {
+        left: auto;
+        right: 0;
+        transform: none;
+      }
+
+      /* Left of the element, vertically centred (GitHub's help icon tooltip) */
+      [data-ghrs-tip-align="west"]::after {
+        top: 50%;
+        left: auto;
+        right: calc(100% + 6px);
+        transform: translateY(-50%);
+      }
+
+      /* Above the element, right-aligned (GitHub's copy button tooltip) */
+      [data-ghrs-tip-align="north"]::after {
+        top: auto;
+        bottom: calc(100% + 6px);
         left: auto;
         right: 0;
         transform: none;
@@ -1723,7 +1748,7 @@ general:
     const help = el('span', 'ghrs-help')
     help.setAttribute('aria-label', SHALLOW_CLONE_TIP)
     help.appendChild(octicon('question'))
-    setTip(help, SHALLOW_CLONE_TIP, 'end')
+    setTip(help, SHALLOW_CLONE_TIP, 'west')
     heading.append(octicon('terminal'), title, help)
 
     const row = el('div', 'ghrs-clone-row')
@@ -1738,16 +1763,16 @@ general:
     copyBtn.type = 'button'
     copyBtn.setAttribute('aria-label', 'Copy command to clipboard')
     copyBtn.appendChild(octicon('copy'))
-    setTip(copyBtn, 'Copy command to clipboard', 'end')
+    setTip(copyBtn, 'Copy command to clipboard', 'north')
     copyBtn.addEventListener('click', async () => {
       const ok = await copyText(command)
       copyBtn.replaceChildren(octicon(ok ? 'check' : 'copy'))
       copyBtn.classList.toggle('is-copied', ok)
-      setTip(copyBtn, ok ? 'Copied!' : 'Copy failed', 'end')
+      setTip(copyBtn, ok ? 'Copied!' : 'Copy failed', 'north')
       setTimeout(() => {
         copyBtn.replaceChildren(octicon('copy'))
         copyBtn.classList.remove('is-copied')
-        setTip(copyBtn, 'Copy command to clipboard', 'end')
+        setTip(copyBtn, 'Copy command to clipboard', 'north')
       }, 2000)
     })
 
@@ -2067,11 +2092,41 @@ general:
       if (result.extras?.submoduleCount > 0) subParts.push(`+${result.extras.submoduleCount} sub`)
 
       // e.g. "6.20 GB fetched in 1.54 s using GitHub API"
+      let mainText = result.text
       const tip = [`${result.text} fetched in ${formatDuration(result.fetchMs)} using ${result.source}`]
       if (result.fallbackReason) tip.push(`(${result.fallbackReason}, so Shields.io was used)`)
 
+      // A size of 0 almost always means GitHub has not calculated it yet (it does
+      // so in the background a while after a push). Show the latest commit's size.
+      if (result.kib === 0) {
+        const pending = 'GitHub has not calculated this repo\'s size yet. It does that a while after a push.'
+        if (isPrivate || result.method === 'session') {
+          mainText = 'Size pending'
+          tip.splice(0, tip.length, `${pending} Check back in a few minutes.`)
+        }
+        else {
+          try {
+            const bd = result.breakdown || await fetchTreeBreakdown(owner, repo)
+            result.breakdown = bd
+            patchCachedResult(repoKey, { breakdown: bd })
+            mainText = `~${formatKiB(bd.totalBytes / 1024)}`
+            tip.splice(0, tip.length, `${pending} Showing the size of the latest commit instead.`)
+          }
+          catch (treeErr) {
+            if (treeErr.status === 409) {
+              mainText = 'Empty'
+              tip.splice(0, tip.length, 'This repository has no commits yet.')
+            }
+            else {
+              mainText = 'Size pending'
+              tip.splice(0, tip.length, `${pending} Check back in a few minutes.`)
+            }
+          }
+        }
+      }
+
       renderBadgeContent(liveEls.badge, {
-        mainText: result.text,
+        mainText,
         title: tip.join('\n'),
       })
 
