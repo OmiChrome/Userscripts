@@ -17,8 +17,8 @@ flowchart LR
 | Where | Install link | Syncs from |
 |---|---|---|
 | GitHub | [release branch raw file](https://raw.githubusercontent.com/OmiChrome/Userscripts/release/github-repo-size/github-repo-size.user.js) | `release` branch |
-| Greasy Fork | _filled in after first publish_ | `main` raw URL, Manual sync + release webhook |
-| ScriptCat | _filled in after first publish_ | `release` raw URL + webhook |
+| Greasy Fork | [greasyfork.org/scripts/611094](https://greasyfork.org/en/scripts/611094-github-repo-size) | `main` raw URL, Manual sync + release webhook |
+| ScriptCat | [scriptcat.org/script-show-page/9665](https://scriptcat.org/en/script-show-page/9665) | `release` raw URL + webhook |
 
 ## Every release
 
@@ -46,17 +46,18 @@ flowchart LR
       no tracking, `@license MIT`, clear `@description`, no `@updateURL`/`@downloadURL`
 
 ### 2. Repository setup
-- [ ] Release workflow (`.github/workflows/release.yml`) pushed
-- [ ] `release` branch created
-- [ ] README Install buttons point at the `release` branch
+- [x] Release workflow (`.github/workflows/release.yml`) pushed
+- [x] `release` branch created
+- [x] README Install buttons point at the `release` branch
 
 ### 3. Greasy Fork
-- [ ] Imported from the `main` raw URL with **Manual** sync
-- [ ] Additional info and screenshots added
+- [x] Imported from the `main` raw URL with **Manual** sync
+- [x] Additional info synced from `docs/greasyfork.md` (Markdown); demo GIF and screenshots render
 - [ ] Release webhook delivered and matched the script
 
 ### 4. ScriptCat
-- [ ] Published with the `release` raw URL as sync URL
+- [x] Published (description pasted, changelog "First release…")
+- [ ] Sync URL set to the `release` raw URL, Auto Sync, description from `release`/`docs/greasyfork.md`
 - [ ] Webhook delivered
 
 ### 5. GitHub release
