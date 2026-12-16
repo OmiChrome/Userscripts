@@ -1,17 +1,22 @@
 # GitHub Repo Size
 
-A userscript (ScriptCat, Tampermonkey, Violentmonkey) that adds a size badge next to the repository name on GitHub.
-Click the badge to see:
+A userscript (ScriptCat, Tampermonkey, Violentmonkey) that adds a size pill next to the repository name on GitHub.
 
-| Row | Meaning |
+**The pill** shows the full repository size: what a full `git clone` downloads, i.e. every commit and its history
+(`.git`), excluding Git LFS objects and release assets. Hover it to see where the number came from, e.g.
+*6.20 GB fetched in 1.54 s using GitHub API*.
+
+**Click the pill** for a popover styled like GitHub's own *<> Code* menu:
+
+| Part | Meaning |
 |---|---|
-| **Full repo** | What a full `git clone` downloads: every commit and its history (`.git`). Excludes Git LFS objects and release assets. |
-| **Source code** | Bytes of detected programming-language files on the default branch ([GitHub Linguist](https://github.com/github-linguist/linguist)). Excludes docs, images, data, generated and vendored files. |
-| **Latest commit** | Uncompressed size of all files in the latest commit of the default branch, i.e. what a checkout contains. |
+| **Latest commit** | Size and file count of all files in the latest commit of the default branch, i.e. what you get on disk after a shallow clone. |
+| **partial** label | Only shown for very large repos (such as Linux). GitHub then lists only part of the files, so the size and largest lists cover only those, and the real size is bigger. Hover it for the explanation. With no label, every file was counted. |
 | **Largest folders / files** | The top 3 top-level folders and the top 3 files in the latest commit, with their share of it. Each links to the folder or file. |
-| **Shallow clone** | A copyable `git clone --depth 1 …` command. |
+| **Notes** | When found: Git LFS usage, submodules, and the size of the latest release's downloads, none of which are in the repo size. |
+| **Shallow clone** | A `git clone --depth 1 …` command with a copy button. Hover the title or `?` for what it means. |
 
-Also shown when found: Git LFS usage, submodules, and the size of the latest release's assets.
+Close the popover with Escape or by clicking outside. *Refresh* and *Settings* are in the userscript manager's menu.
 
 ## Shallow clone
 
@@ -45,24 +50,24 @@ Results are cached locally for 6 hours (configurable), so revisiting a repo make
   is kept in memory for 10 minutes, so other private repos you open after that are instant.
 - Only repos **you own or are a direct collaborator on** appear there. Private repos you reach through an
   organization team are not listed and show **Private**.
-- Source code size and the largest files/folders need the API, so they are not shown for private repos (no token).
+- The latest commit size and largest files/folders need the API, so they are not shown for private repos (no token).
 
 ### GitHub token (disabled for now)
 
 Token support is commented out in the script (search for `[token disabled]`). Restoring it would raise the API
-limit to 5,000 requests/hour and enable source code size and the file breakdown for private repos.
+limit to 5,000 requests/hour and enable the file breakdown for private repos.
 
 ## Rate limits
 
 | Source | Limit | Requests per repo |
 |---|---|---|
-| GitHub REST API, no token | **60 requests/hour per IP address**, shared by everything on your network that calls the API without a token | 2 (size + languages) on first visit, +1 for the file breakdown when you open the popover |
+| GitHub REST API, no token | **60 requests/hour per IP address**, shared by everything on your network that calls the API without a token | 1 on first visit, +1 for the file breakdown the first time you open the popover |
 | GitHub REST API, with token | 5,000 requests/hour (disabled) | same |
-| Shields.io | No published limit; it is a free community service, so the script only uses it as a fallback | 2 |
+| Shields.io | No published limit; it is a free community service, so the script only uses it as a fallback | 1 |
 | github.com pages (private repo list, `.gitattributes`, `.gitmodules`, release assets) | Normal browsing; does not count against the API quota | 1–3 |
 
 When GitHub reports the limit is used up, the script stops calling the API until the reset time in GitHub's
-`x-ratelimit-reset` header, and uses Shields.io instead. The popover then shows *GitHub rate limit, used Shields*.
+`x-ratelimit-reset` header, and uses Shields.io instead. The pill's tooltip then says *(GitHub rate limit, so Shields.io was used)*.
 
 ## Benchmark: GitHub API vs Shields.io
 
@@ -93,7 +98,6 @@ ScriptCat shows them in its script settings; in other managers use the userscrip
 
 | Setting | Default |
 |---|---|
-| Show source code size | on |
 | Detect LFS, submodules & release assets | on |
 | Cache duration | 6 h (0 disables) |
 
