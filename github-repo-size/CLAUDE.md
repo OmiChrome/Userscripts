@@ -1,6 +1,6 @@
 # CLAUDE.md: notes for agents working on github-repo-size
 
-Single-file userscript; no build, no dependencies. Human docs: `README.md` (short, visual) and
+Read the root `../CLAUDE.md` first (monorepo, release branch, publishing). Single-file userscript; no build, no dependencies. Human docs: `README.md` (short, visual) and
 `docs/how-it-works.md` (details). Release steps: `docs/publishing.md`.
 
 ## Layout

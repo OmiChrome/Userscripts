@@ -1,0 +1,35 @@
+# Publishing a GitHub release moves the `release` branch to that release's commit.
+#
+# - ScriptCat syncs every script from the `release` branch (its webhook also fires on
+#   pushes, but pushes to `main` don't change `release`, so nothing is published).
+# - Greasy Fork's webhook listens to releases only and reads each script at the tag.
+# - The README "Install" buttons point at the `release` branch too.
+#
+# So: push to main as often as you like; only "Publish release" ships to users.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move-release-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Check every userscript parses
+        run: |
+          for f in */*.user.js; do
+            node --check "$f"
+            echo "ok $f"
+          done
+
+      - name: Move release branch to ${{ github.event.release.tag_name }}
+        run: git push --force origin "HEAD:refs/heads/release"

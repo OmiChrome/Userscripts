@@ -1,46 +1,64 @@
-# Publishing a release
+# Publishing
 
-Checklist for putting a new version out. The script needs no build step: the `.user.js` file is what users install.
+How this script reaches users. The repo-wide flow (branches, webhooks, adding scripts) is in the
+[root CLAUDE.md](../../CLAUDE.md); this page is the checklist for this script.
 
-## 1. Before releasing
+**Only a GitHub release publishes.** Pushing to `main` changes nothing for users.
 
-- [ ] Bump `@version` in `github-repo-size.user.js` ([semver](https://semver.org): fix → patch, feature → minor).
-      Userscript managers only update when this number goes up.
-- [ ] `node --check github-repo-size.user.js`
-- [ ] Try it on a few repositories: a normal one (react/react), a huge one (torvalds/linux), one of your private
-      repositories, and a brand-new empty one if anything around sizes changed.
-- [ ] If the UI changed, regenerate the screenshots: `python3 scripts/capture_screenshots.py`
-- [ ] Commit and push to `main`.
-
-## 2. GitHub (the Install button)
-
-The README's **Install** button points at the raw file on `main`:
-
-```
-https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/github-repo-size.user.js
+```mermaid
+flowchart LR
+  A[Push to main] -->|nothing happens| X(( ))
+  B[Publish GitHub release] --> C[Greasy Fork webhook<br>reads script at the tag]
+  B --> D[Release workflow<br>moves the release branch]
+  D --> E[ScriptCat webhook<br>reads release branch]
+  D --> F[GitHub Install button<br>reads release branch]
 ```
 
-Userscript managers recognise the `.user.js` ending and offer to install it, and they check this same URL for
-updates. Pushing to `main` is the release. Optionally tag it: `git tag github-repo-size-v2.5.0 && git push --tags`.
+| Where | Install link | Syncs from |
+|---|---|---|
+| GitHub | [release branch raw file](https://raw.githubusercontent.com/OmiChrome/Userscripts/release/github-repo-size/github-repo-size.user.js) | `release` branch |
+| Greasy Fork | _filled in after first publish_ | `main` raw URL, Manual sync + release webhook |
+| ScriptCat | _filled in after first publish_ | `release` raw URL + webhook |
 
-## 3. Greasy Fork
+## Every release
 
-1. Sign in at [greasyfork.org](https://greasyfork.org) and choose **Post a script**.
-2. Under **Import**, paste the raw URL above and turn on **sync** so Greasy Fork picks up new versions
-   automatically (or add the [GitHub webhook](https://greasyfork.org/en/users/webhook-info) for instant sync).
-3. Additional info: paste a short version of the README and add `assets/demo.gif` as a screenshot.
+1. Bump `@version` in `github-repo-size.user.js` (fix → patch, feature → minor).
+2. `node --check github-repo-size.user.js`
+3. Test: react/react, torvalds/linux, a private repository, and a brand-new repository if size logic changed.
+4. If the UI changed: `python3 scripts/capture_screenshots.py`
+5. Commit and push to `main`.
+6. Release:
+   ```sh
+   gh release create github-repo-size-v<version> --target main \
+     --title "GitHub Repo Size <version>" --notes "<what changed>"
+   ```
+7. Check the workflow passed and both platforms show the new version.
 
-The script already meets the [Greasy Fork code rules](https://greasyfork.org/en/help/code-rules): readable code,
-nothing loaded from elsewhere, a clear `@description`, `@license MIT`, no tracking. It has no `@updateURL` or
-`@downloadURL` on purpose: Greasy Fork doesn't allow pointing users at another download source, and managers fall
-back to the install URL anyway.
+## First release: 2.5.1 (2026-12-16)
 
-After it's live, add a Greasy Fork badge next to the Install button in the README:
+### 1. Before releasing
+- [x] `@version` is 2.5.1 in the script
+- [x] `node --check github-repo-size.user.js` passes
+- [x] Tested in the browser: react/react, torvalds/linux (partial, Scan files), a private repository, and throwaway
+      repositories for the empty / `~size` / *Size pending* states
+- [x] Screenshots and demo GIF regenerated from 2.5.x
+- [x] Code meets the [Greasy Fork code rules](https://greasyfork.org/en/help/code-rules): readable, no remote code,
+      no tracking, `@license MIT`, clear `@description`, no `@updateURL`/`@downloadURL`
 
-```md
-[![Greasy Fork](https://img.shields.io/greasyfork/v/SCRIPT_ID?style=for-the-badge&logo=greasyfork)](https://greasyfork.org/scripts/SCRIPT_ID)
-```
+### 2. Repository setup
+- [ ] Release workflow (`.github/workflows/release.yml`) pushed
+- [ ] `release` branch created
+- [ ] README Install buttons point at the `release` branch
 
-## 4. ScriptCat script list (optional)
+### 3. Greasy Fork
+- [ ] Imported from the `main` raw URL with **Manual** sync
+- [ ] Additional info and screenshots added
+- [ ] Release webhook delivered and matched the script
 
-[scriptcat.org](https://scriptcat.org) has its own script list. Post it there the same way, importing from the raw URL.
+### 4. ScriptCat
+- [ ] Published with the `release` raw URL as sync URL
+- [ ] Webhook delivered
+
+### 5. GitHub release
+- [ ] `github-repo-size-v2.5.1` published, workflow passed
+- [ ] Greasy Fork and ScriptCat links added to the READMEs
