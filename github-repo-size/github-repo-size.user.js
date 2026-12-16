@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GitHub Repo Size (Tokenless + Token Backup)
 // @namespace    https://github.com/omi/userscripts
-// @version      2.4.1
+// @version      2.4.2
 // @description  Shows GitHub repository size (with full history), the largest files/folders of the latest commit, and a shallow-clone command. GitHub REST API first, Shields.io fallback; private repos via your signed-in session. See README for rate limits.
 // @license      MIT
 // @author       omi
@@ -625,14 +625,18 @@ general:
    *
    * @param {string} owner
    * @param {string} repo
+   * @param {{fresh?: boolean}} [opts] - fresh: bypass the browser's HTTP cache.
    * @returns {Promise<{totalBytes: number, fileCount: number, truncated: boolean, topFiles: Array<{path: string, bytes: number}>, topFolders: Array<{path: string, bytes: number}>}>}
    */
-  async function fetchTreeBreakdown(owner, repo) {
+  async function fetchTreeBreakdown(owner, repo, { fresh = false } = {}) {
     if (isBucketRateLimited('unauth')) {
       throw new RepoSizeError(ERROR_CODES.RATE_LIMIT, 'GitHub rate limit')
     }
 
-    const data = await gmRequestJson(API_ENDPOINTS.githubTree(owner, repo, 'HEAD'), {
+    // GitHub sends max-age=60, so right after a push the browser can replay a stale
+    // "empty repository" answer. A unique query parameter forces a fresh request.
+    const url = API_ENDPOINTS.githubTree(owner, repo, 'HEAD') + (fresh ? `&_=${Date.now()}` : '')
+    const data = await gmRequestJson(url, {
       headers: { Accept: 'application/vnd.github+json' },
       timeout: 30000,
       onHeaders: raw => recordGitHubRateLimit('unauth', raw),
@@ -1281,8 +1285,17 @@ general:
         cursor: pointer;
       }
 
-      .ghrs-help:hover {
+      .ghrs-help:hover,
+      .ghrs-help:focus-visible {
         color: var(--fgColor-accent, #0969da);
+        text-decoration: none;
+      }
+
+      /* Muted line under the field, like "Clone using the web URL." */
+      .ghrs-desc {
+        margin: 8px 0 0;
+        font-size: 14px;
+        color: var(--fgColor-muted, #59636e);
       }
 
       .ghrs-clone-row {
@@ -1725,9 +1738,11 @@ general:
     }
   }
 
-  const SHALLOW_CLONE_TIP = 'Downloads only the latest commit, without the project\'s history. '
-    + 'It is smaller and faster, and you can still edit, commit, push and pull as usual.\n\n'
-    + 'Need the full history later? Run:\ngit fetch --unshallow'
+  // Wording follows GitHub's UI and docs: short, sentence case, second person.
+  const SHALLOW_CLONE_TIP = 'A shallow clone downloads only the latest commit, so it\'s smaller and faster. '
+    + 'You can still commit, push, and pull as usual.\n\n'
+    + 'To get the full history later, run:\ngit fetch --unshallow'
+  const SHALLOW_CLONE_DOCS = 'https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---depthdepth'
 
   /**
    * Builds the "Shallow clone" section, laid out like the Clone section of
@@ -1744,9 +1759,11 @@ general:
 
     const heading = el('div', 'ghrs-heading')
     const title = el('span', 'ghrs-heading-title', 'Shallow clone')
-    setTip(title, SHALLOW_CLONE_TIP)
-    const help = el('span', 'ghrs-help')
-    help.setAttribute('aria-label', SHALLOW_CLONE_TIP)
+    const help = el('a', 'ghrs-help')
+    help.href = SHALLOW_CLONE_DOCS
+    help.target = '_blank'
+    help.rel = 'noopener noreferrer'
+    help.setAttribute('aria-label', 'What is a shallow clone?')
     help.appendChild(octicon('question'))
     setTip(help, SHALLOW_CLONE_TIP, 'west')
     heading.append(octicon('terminal'), title, help)
@@ -1761,23 +1778,23 @@ general:
 
     const copyBtn = el('button', 'ghrs-icon-btn')
     copyBtn.type = 'button'
-    copyBtn.setAttribute('aria-label', 'Copy command to clipboard')
+    copyBtn.setAttribute('aria-label', 'Copy clone command to clipboard')
     copyBtn.appendChild(octicon('copy'))
-    setTip(copyBtn, 'Copy command to clipboard', 'north')
+    setTip(copyBtn, 'Copy clone command to clipboard', 'north')
     copyBtn.addEventListener('click', async () => {
       const ok = await copyText(command)
       copyBtn.replaceChildren(octicon(ok ? 'check' : 'copy'))
       copyBtn.classList.toggle('is-copied', ok)
-      setTip(copyBtn, ok ? 'Copied!' : 'Copy failed', 'north')
+      setTip(copyBtn, ok ? 'Copied!' : 'Couldn\'t copy', 'north')
       setTimeout(() => {
         copyBtn.replaceChildren(octicon('copy'))
         copyBtn.classList.remove('is-copied')
-        setTip(copyBtn, 'Copy command to clipboard', 'north')
+        setTip(copyBtn, 'Copy clone command to clipboard', 'north')
       }, 2000)
     })
 
     row.append(input, copyBtn)
-    section.append(heading, row)
+    section.append(heading, row, el('p', 'ghrs-desc', 'Clone the latest commit only, without history.'))
     return section
   }
 
@@ -1844,11 +1861,11 @@ general:
   function breakdownTip(bd) {
     const files = bd.fileCount.toLocaleString()
     if (bd.truncated) {
-      return `Partial: this repo has more files than GitHub will list in one go, so only ${files} files were counted. `
-        + 'The real size and the largest files may be bigger than shown.\n\n'
-        + 'When every file could be counted, no label is shown.'
+      return `This repository has too many files to list at once, so only ${files} files were counted. `
+        + 'The actual size may be larger.\n\n'
+        + 'When all files are counted, this label isn\'t shown.'
     }
-    return `Total size of all ${files} files in the latest commit: what you get on disk after a shallow clone.`
+    return `Total size of the ${files} files in the latest commit. This is about what a shallow clone downloads.`
   }
 
   /**
@@ -1888,7 +1905,7 @@ general:
       const summary = buildSummary('')
       const scanBtn = el('button', 'ghrs-btn', 'Scan files')
       scanBtn.type = 'button'
-      setTip(scanBtn, 'This repo is very large. Listing its files downloads about 20 MB and can take 20 seconds.', 'end')
+      setTip(scanBtn, 'This repository is very large. Scanning downloads about 20 MB and can take up to 20 seconds.', 'end')
       scanBtn.addEventListener('click', () => renderBreakdown(container, owner, repo, currentResult, true))
       summary.querySelector('.ghrs-summary-val').appendChild(scanBtn)
       container.replaceChildren(summary)
@@ -1907,7 +1924,7 @@ general:
       let message = err.message
       const resetAt = ensureRateLimitLoaded().unauth?.resetAt
       if (err.code === ERROR_CODES.RATE_LIMIT && resetAt) {
-        message = `GitHub rate limit, try again after ${new Date(resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        message = `GitHub API rate limit reached. Try again after ${new Date(resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
       }
       container.replaceChildren(buildSummary('Unavailable', { tip: message }))
       container.appendChild(el('div', 'ghrs-note', message))
@@ -1922,9 +1939,9 @@ general:
    */
   function buildExtrasNotes(ex) {
     const notes = []
-    if (ex?.hasLfs) notes.push('Uses Git LFS: large files stored outside the repo are not counted.')
-    if (ex?.submoduleCount > 0) notes.push(`${ex.submoduleCount} submodule${ex.submoduleCount > 1 ? 's' : ''} not counted.`)
-    if (ex?.releaseAssetsText) notes.push(`Release ${ex.releaseTag} downloads: ${ex.releaseAssetsText} (${ex.releaseAssetCount} files).`)
+    if (ex?.hasLfs) notes.push('Git LFS files aren\'t included in the size.')
+    if (ex?.submoduleCount > 0) notes.push(`${ex.submoduleCount} submodule${ex.submoduleCount > 1 ? 's aren\'t' : ' isn\'t'} included in the size.`)
+    if (ex?.releaseAssetsText) notes.push(`Release ${ex.releaseTag} assets: ${ex.releaseAssetsText} (${ex.releaseAssetCount} files)`)
     if (!notes.length) return null
     const box = el('div', 'ghrs-notes')
     for (const n of notes) box.appendChild(el('div', 'ghrs-note', n))
@@ -1952,13 +1969,13 @@ general:
     sizeSection.appendChild(breakdownBox)
 
     if (!currentResult || currentResult.error) {
-      const message = currentResult?.error || 'Size not loaded yet'
+      const message = currentResult?.error || 'Size couldn\'t be loaded.'
       breakdownBox.replaceChildren(buildSummary('Unavailable', { tip: message }), el('div', 'ghrs-note', message))
     }
     else if (isPrivate || currentResult.method === 'session') {
       // The Trees API cannot read private repos without a token ([token disabled]).
-      const tip = 'File sizes come from the GitHub API, which cannot read private repos without a token.'
-      breakdownBox.replaceChildren(buildSummary('Unavailable', { tip }), el('div', 'ghrs-note', 'File sizes are not available for private repos.'))
+      const tip = 'File sizes come from the GitHub API, which can\'t read private repositories without a token.'
+      breakdownBox.replaceChildren(buildSummary('Unavailable', { tip }), el('div', 'ghrs-note', 'File sizes aren\'t available for private repositories.'))
     }
     else {
       renderBreakdown(breakdownBox, owner, repo, currentResult)
@@ -2099,27 +2116,27 @@ general:
       // A size of 0 almost always means GitHub has not calculated it yet (it does
       // so in the background a while after a push). Show the latest commit's size.
       if (result.kib === 0) {
-        const pending = 'GitHub has not calculated this repo\'s size yet. It does that a while after a push.'
+        const pending = 'GitHub hasn\'t calculated this repository\'s size yet. This can take a few minutes after a push.'
         if (isPrivate || result.method === 'session') {
           mainText = 'Size pending'
-          tip.splice(0, tip.length, `${pending} Check back in a few minutes.`)
+          tip.splice(0, tip.length, pending)
         }
         else {
           try {
-            const bd = result.breakdown || await fetchTreeBreakdown(owner, repo)
+            const bd = result.breakdown || await fetchTreeBreakdown(owner, repo, { fresh: true })
             result.breakdown = bd
             patchCachedResult(repoKey, { breakdown: bd })
             mainText = `~${formatKiB(bd.totalBytes / 1024)}`
-            tip.splice(0, tip.length, `${pending} Showing the size of the latest commit instead.`)
+            tip.splice(0, tip.length, `${pending} Showing the size of the latest commit.`)
           }
           catch (treeErr) {
             if (treeErr.status === 409) {
               mainText = 'Empty'
-              tip.splice(0, tip.length, 'This repository has no commits yet.')
+              tip.splice(0, tip.length, 'This repository is empty.')
             }
             else {
               mainText = 'Size pending'
-              tip.splice(0, tip.length, `${pending} Check back in a few minutes.`)
+              tip.splice(0, tip.length, pending)
             }
           }
         }
