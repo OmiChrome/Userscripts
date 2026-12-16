@@ -7,6 +7,10 @@
 **Know how big a repository is before you clone it.**
 
 [![Install](https://img.shields.io/badge/Install-userscript-2ea44f?style=for-the-badge&logo=github&logoColor=white)](https://raw.githubusercontent.com/OmiChrome/Userscripts/release/github-repo-size/github-repo-size.user.js)
+[![Greasy Fork](https://img.shields.io/badge/Greasy_Fork-install-670000?style=for-the-badge&logo=greasyfork&logoColor=white)](https://greasyfork.org/en/scripts/611094-github-repo-size)
+[![ScriptCat](https://img.shields.io/badge/ScriptCat-install-1f6feb?style=for-the-badge)](https://scriptcat.org/en/script-show-page/9665)
+
+![Version](https://img.shields.io/greasyfork/v/611094?style=flat-square&label=version)
 
 ![ScriptCat](https://img.shields.io/badge/ScriptCat-✓-3c3c3c?style=flat-square)
 ![Tampermonkey](https://img.shields.io/badge/Tampermonkey-✓-00485b?style=flat-square&logo=tampermonkey&logoColor=white)
@@ -65,7 +69,7 @@ Works on your private repositories with **no token**. It reads sizes from your s
 ## 🚀 Install
 
 1. Install a userscript manager: [ScriptCat](https://scriptcat.org), [Tampermonkey](https://www.tampermonkey.net) or [Violentmonkey](https://violentmonkey.github.io)
-2. Click **[Install](https://raw.githubusercontent.com/OmiChrome/Userscripts/release/github-repo-size/github-repo-size.user.js)** and confirm
+2. Click **[Install](https://raw.githubusercontent.com/OmiChrome/Userscripts/release/github-repo-size/github-repo-size.user.js)** and confirm (or install from [Greasy Fork](https://greasyfork.org/en/scripts/611094-github-repo-size) / [ScriptCat](https://scriptcat.org/en/script-show-page/9665))
 3. Open any repository on GitHub 🎉
 
 ## 🌗 Fits right in

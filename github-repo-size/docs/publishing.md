@@ -53,13 +53,13 @@ flowchart LR
 ### 3. Greasy Fork
 - [x] Imported from the `main` raw URL with **Manual** sync
 - [x] Additional info synced from `docs/greasyfork.md` (Markdown); demo GIF and screenshots render
-- [ ] Release webhook delivered and matched the script
+- [x] Release webhook delivered and matched the script (`updated_scripts: [611094]`)
 
 ### 4. ScriptCat
 - [x] Published (description pasted, changelog "First release…")
-- [ ] Sync URL set to the `release` raw URL, Auto Sync, description from `release`/`docs/greasyfork.md`
-- [ ] Webhook delivered
+- [x] Sync URL set to the `release` raw URL, Auto Sync, description from `release`/`docs/greasyfork.md`
+- [x] Webhook delivered (push + release answered `success`)
 
 ### 5. GitHub release
-- [ ] `github-repo-size-v2.5.1` published, workflow passed
-- [ ] Greasy Fork and ScriptCat links added to the READMEs
+- [x] `github-repo-size-v2.5.1` published, workflow passed, `release` branch moved to the tag
+- [x] Greasy Fork and ScriptCat links added to the READMEs
