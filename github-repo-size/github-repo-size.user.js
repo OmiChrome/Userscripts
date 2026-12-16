@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         GitHub Repo Size
 // @namespace    https://github.com/OmiChrome/Userscripts
-// @version      2.5.0
+// @version      2.5.1
 // @description  See how big a GitHub repository is before you clone it: full size, largest files and folders, and a one-click shallow clone command. Works on your private repos too, no token needed.
 // @author       OmiChrome
 // @license      MIT
 // @homepageURL  https://github.com/OmiChrome/Userscripts/tree/main/github-repo-size
 // @supportURL   https://github.com/OmiChrome/Userscripts/issues
-// @icon         https://github.githubassets.com/favicons/favicon.png
+// @icon         https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/assets/icon-128.png
 // @match        https://github.com/*
 // @noframes
 // @grant        GM_xmlhttpRequest
