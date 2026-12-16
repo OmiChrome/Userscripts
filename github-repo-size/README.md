@@ -1,111 +1,120 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="88" alt="">
+
 # GitHub Repo Size
 
-A userscript (ScriptCat, Tampermonkey, Violentmonkey) that adds a size pill next to the repository name on GitHub.
+**Know how big a repository is before you clone it.**
 
-**The pill** shows the full repository size: what a full `git clone` downloads, i.e. every commit and its history
-(`.git`), excluding Git LFS objects and release assets. Hover it to see where the number came from, e.g.
-*6.20 GB fetched in 1.54 s using GitHub API*.
+[![Install](https://img.shields.io/badge/Install-userscript-2ea44f?style=for-the-badge&logo=github&logoColor=white)](https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/github-repo-size.user.js)
 
-**Click the pill** for a popover styled like GitHub's own *<> Code* menu:
+![ScriptCat](https://img.shields.io/badge/ScriptCat-✓-3c3c3c?style=flat-square)
+![Tampermonkey](https://img.shields.io/badge/Tampermonkey-✓-00485b?style=flat-square&logo=tampermonkey&logoColor=white)
+![Violentmonkey](https://img.shields.io/badge/Violentmonkey-✓-1f6feb?style=flat-square)
+![No token needed](https://img.shields.io/badge/token-not_needed-8957e5?style=flat-square)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
-| Part | Meaning |
+<img src="assets/demo.gif" width="760" alt="Hovering the size pill, opening the popover, and copying the shallow clone command">
+
+</div>
+
+<br>
+
+## ✨ What you get
+
+<table>
+<tr>
+<td width="42%">
+
+### 📦 Size at a glance
+A pill next to the repository name shows its full size. Hover it to see where the number came from.
+
+</td>
+<td><img src="assets/pill-tooltip.png" alt="Size pill with tooltip: 1.12 GB fetched in 1.43 s using GitHub API"></td>
+</tr>
+<tr>
+<td>
+
+### 🗂️ Where the space goes
+Click the pill to see the latest commit's size and its **3 largest folders and files**. Each one links straight to it.
+
+</td>
+<td><img src="assets/feature-largest.png" alt="Largest folders and files in the latest commit"></td>
+</tr>
+<tr>
+<td>
+
+### ⚡ Clone lighter
+Copy a **shallow clone** command in one click. You get only the latest commit, so it's smaller and faster, and you
+can still commit, push, and pull.
+
+</td>
+<td><img src="assets/feature-clone.png" alt="Shallow clone command with copy button showing Copied!"></td>
+</tr>
+<tr>
+<td>
+
+### 🔒 Private repositories too
+Works on your private repositories with **no token**. It reads sizes from your signed-in GitHub session.
+
+</td>
+<td align="center">🙅 No setup<br>🙅 No token<br>🙅 No tracking</td>
+</tr>
+</table>
+
+## 🚀 Install
+
+| Step | |
+|:-:|---|
+| **1** | Install a userscript manager: [ScriptCat](https://scriptcat.org), [Tampermonkey](https://www.tampermonkey.net) or [Violentmonkey](https://violentmonkey.github.io) |
+| **2** | Click **[Install](https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/github-repo-size.user.js)** and confirm |
+| **3** | Open any repository on GitHub 🎉 |
+
+## 🌗 Fits right in
+
+Built from GitHub's own icons, fonts and colors, so it follows your theme.
+
+| Light | Dark |
+|:-:|:-:|
+| <img src="assets/popover-light.png" width="400" alt="Popover in GitHub's light theme"> | <img src="assets/popover-dark.png" width="400" alt="Popover in GitHub's dark theme"> |
+
+## 💡 Good to know
+
+| You see | It means |
 |---|---|
-| **Latest commit** | Size and file count of all files in the latest commit of the default branch, i.e. what you get on disk after a shallow clone. |
-| **partial** label | Only shown for very large repos (such as Linux). GitHub then lists only part of the files, so the size and largest lists cover only those, and the real size is bigger. Hover it for the explanation. With no label, every file was counted. |
-| **Largest folders / files** | The top 3 top-level folders and the top 3 files in the latest commit, with their share of it. Each links to the folder or file. |
-| **Notes** | When found: Git LFS usage, submodules, and the size of the latest release's downloads, none of which are in the repo size. |
-| **Shallow clone** | A `git clone --depth 1 …` command with a copy button. Hover the title or `?` for what it means. |
+| `~83 KB` | A brand-new repository. GitHub hasn't measured it yet, so the latest commit's size is shown. |
+| `partial` | A huge repository (like Linux). Only some files could be counted. Hover it for details. |
+| `Private` | A private repository you reach through an organization team. The script can't read its size. |
 
-Close the popover with Escape or by clicking outside. *Refresh* and *Settings* are in the userscript manager's menu.
+<details>
+<summary><b>Is there a limit?</b></summary>
+<br>
 
-## Shallow clone
+GitHub allows 60 lookups an hour without a token. Each repository uses 1 or 2, and sizes are remembered for 6 hours,
+so normal browsing stays well under it. If you do hit the limit, the script quietly switches to Shields.io.
 
-```sh
-git clone --depth 1 https://github.com/OWNER/REPO.git
-```
+</details>
 
-`--depth 1` downloads only the latest commit with no history. The clone is much smaller and faster, and you
-can still edit, commit, push and pull as usual. To get the full history later:
+<details>
+<summary><b>Does it send my data anywhere?</b></summary>
+<br>
 
-```sh
-git fetch --unshallow
-```
+No. It only talks to GitHub, and to Shields.io as a fallback for public repositories. No tracking, no analytics.
 
-Note that `--depth 1` also implies `--single-branch`. To fetch other branches later:
-`git remote set-branches origin '*' && git fetch --depth 1`.
+</details>
 
-## Data sources
+<details>
+<summary><b>How do I change settings?</b></summary>
+<br>
 
-| Repo | Order |
-|---|---|
-| Public | 1. GitHub REST API (no token) → 2. Shields.io, only if GitHub fails with a rate limit, timeout, network or 5xx error. A 404 is never hidden by the fallback. |
-| Private | Your signed-in github.com session: the script reads [github.com/settings/repositories](https://github.com/settings/repositories), which lists the size of every repo you own or directly collaborate on. Shields.io is never used for private repos. |
+Open your userscript manager's menu on any GitHub page and choose **Open Settings**. You can change how long sizes
+are remembered and turn off the LFS, submodule and release checks.
 
-Results are cached locally for 6 hours (configurable), so revisiting a repo makes no requests.
+</details>
 
-### New repos show `~size` or "Size pending"
+<br>
 
-GitHub calculates a repo's size in the background, some time after a push. Until then its API (and Shields.io,
-which reads the same value) reports **0**. The script never shows that 0: for public repos the pill shows the
-latest commit's size with a `~` (e.g. `~83.0 KB`), for private repos *Size pending*, and a repo with no commits
-shows *Empty*. A 0 result is re-checked after 10 minutes instead of being cached for hours.
+📖 Curious how it works? Read **[How it works](docs/how-it-works.md)**: data sources, rate limits, and a GitHub vs Shields.io benchmark.<br>
+🐛 Found a bug? [Open an issue](https://github.com/OmiChrome/Userscripts/issues).
 
-### Private repos
-
-- No token is needed. The request goes to github.com with your own cookies, the same as opening that page yourself.
-- The settings page lists 30 repos per page with no search. The first lookup may read several pages; the result
-  is kept in memory for 10 minutes, so other private repos you open after that are instant.
-- Only repos **you own or are a direct collaborator on** appear there. Private repos you reach through an
-  organization team are not listed and show **Private**.
-- The latest commit size and largest files/folders need the API, so they are not shown for private repos (no token).
-
-### GitHub token (disabled for now)
-
-Token support is commented out in the script (search for `[token disabled]`). Restoring it would raise the API
-limit to 5,000 requests/hour and enable the file breakdown for private repos.
-
-## Rate limits
-
-| Source | Limit | Requests per repo |
-|---|---|---|
-| GitHub REST API, no token | **60 requests/hour per IP address**, shared by everything on your network that calls the API without a token | 1 on first visit, +1 for the file breakdown the first time you open the popover |
-| GitHub REST API, with token | 5,000 requests/hour (disabled) | same |
-| Shields.io | No published limit; it is a free community service, so the script only uses it as a fallback | 1 |
-| github.com pages (private repo list, `.gitattributes`, `.gitmodules`, release assets) | Normal browsing; does not count against the API quota | 1–3 |
-
-When GitHub reports the limit is used up, the script stops calling the API until the reset time in GitHub's
-`x-ratelimit-reset` header, and uses Shields.io instead. The pill's tooltip then says *(GitHub rate limit, so Shields.io was used)*.
-
-## Benchmark: GitHub API vs Shields.io
-
-Measured from one machine with `curl` (new connection per request, time to complete response), 2026-12-16.
-
-**Cold (repo not recently requested by anyone), 10 repos:**
-
-| Source | Mean |
-|---|---|
-| GitHub REST API `/repos/{owner}/{repo}` | **634 ms** |
-| Shields.io `/github/repo-size/…json`, cache miss | 1,106 ms |
-| Shields.io, same request again (Cloudflare cache hit) | 57 ms |
-
-**Popular repos (react, linux), 4 rounds:** GitHub API averaged ~240 ms. Shields took ~1.1–1.4 s on the first
-round and ~70–250 ms once cached.
-
-**Takeaways**
-
-- Shields.io calls the GitHub API itself on a cache miss, so a miss is always slower than calling GitHub directly
-  (about 1.8× here).
-- Shields is only faster on a Cloudflare cache hit, which lasts 5 minutes (`s-maxage=300`). The script caches
-  results for 6 hours itself, so this rarely helps.
-- **GitHub first, Shields as fallback** is the faster order, and it keeps load off Shields.io.
-
-## Settings
-
-ScriptCat shows them in its script settings; in other managers use the userscript menu, *Open Settings*.
-
-| Setting | Default |
-|---|---|
-| Detect LFS, submodules & release assets | on |
-| Cache duration | 6 h (0 disables) |
-
-Menu commands: *Open Settings*, *Refresh Current Repo Size*, *Clear Repo Size Cache*.
+<sub>MIT © OmiChrome · Not affiliated with GitHub.</sub>
