@@ -1,10 +1,13 @@
 // ==UserScript==
-// @name         GitHub Repo Size (Tokenless + Token Backup)
-// @namespace    https://github.com/omi/userscripts
-// @version      2.4.2
-// @description  Shows GitHub repository size (with full history), the largest files/folders of the latest commit, and a shallow-clone command. GitHub REST API first, Shields.io fallback; private repos via your signed-in session. See README for rate limits.
+// @name         GitHub Repo Size
+// @namespace    https://github.com/OmiChrome/Userscripts
+// @version      2.5.0
+// @description  See how big a GitHub repository is before you clone it: full size, largest files and folders, and a one-click shallow clone command. Works on your private repos too, no token needed.
+// @author       OmiChrome
 // @license      MIT
-// @author       omi
+// @homepageURL  https://github.com/OmiChrome/Userscripts/tree/main/github-repo-size
+// @supportURL   https://github.com/OmiChrome/Userscripts/issues
+// @icon         https://github.githubassets.com/favicons/favicon.png
 // @match        https://github.com/*
 // @noframes
 // @grant        GM_xmlhttpRequest
@@ -27,13 +30,13 @@
 /* ==UserConfig==
 general:
   checkExtras:
-    title: Detect LFS, Submodules & Release Assets
-    description: Zero-API-quota check for storage excluded from GitHub repo size
+    title: Check for LFS, submodules and release files
+    description: Notes storage that isn't included in the size. Uses no GitHub API requests.
     type: checkbox
     default: true
   cacheTtlHours:
-    title: Cache Duration
-    description: Hours to cache repository sizes locally (0 disables caching)
+    title: Remember sizes for
+    description: Hours to keep a repository's size before checking again (0 turns this off)
     type: number
     default: 6
     min: 0
@@ -1102,6 +1105,12 @@ general:
         border-color: var(--borderColor-emphasis, var(--color-border-emphasis, #8c959f));
       }
 
+      /* Focus ring only for keyboard focus, like GitHub's buttons */
+      .gh-repo-size-badge:focus:not(:focus-visible) {
+        outline: none;
+        box-shadow: none;
+      }
+
       .gh-repo-size-badge.is-loading {
         opacity: 0.6;
       }
@@ -1218,7 +1227,8 @@ general:
         height: 28px;
       }
 
-      .ghrs-icon-folder {
+      /* Same variable GitHub's file list uses: blue in light themes, grey in dark */
+      .gh-repo-size-popover .ghrs-icon-folder {
         color: var(--treeViewItem-leadingVisual-iconColor-rest, var(--fgColor-muted, #59636e));
       }
 
@@ -1620,7 +1630,7 @@ general:
     const ttlField = document.createElement('div')
     ttlField.className = 'gh-repo-size-field'
     const ttlLabel = document.createElement('label')
-    ttlLabel.textContent = 'Cache Duration (hours)'
+    ttlLabel.textContent = 'Remember sizes for (hours)'
     const ttlInput = document.createElement('input')
     ttlInput.type = 'number'
     ttlInput.min = '0'
@@ -1634,7 +1644,7 @@ general:
     const extrasCheck = document.createElement('input')
     extrasCheck.type = 'checkbox'
     extrasCheck.checked = config.checkExtras
-    extrasRow.append(extrasCheck, document.createTextNode('Detect LFS, submodules & release assets'))
+    extrasRow.append(extrasCheck, document.createTextNode('Check for LFS, submodules and release files'))
 
     const actions = document.createElement('div')
     actions.className = 'gh-repo-size-actions'
