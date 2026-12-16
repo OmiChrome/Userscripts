@@ -58,17 +58,15 @@ can still commit, push, and pull.
 Works on your private repositories with **no token**. It reads sizes from your signed-in GitHub session.
 
 </td>
-<td align="center">🙅 No setup<br>🙅 No token<br>🙅 No tracking</td>
+<td align="center">✅ No setup<br>✅ No token<br>✅ No tracking</td>
 </tr>
 </table>
 
 ## 🚀 Install
 
-| Step | |
-|:-:|---|
-| **1** | Install a userscript manager: [ScriptCat](https://scriptcat.org), [Tampermonkey](https://www.tampermonkey.net) or [Violentmonkey](https://violentmonkey.github.io) |
-| **2** | Click **[Install](https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/github-repo-size.user.js)** and confirm |
-| **3** | Open any repository on GitHub 🎉 |
+1. Install a userscript manager: [ScriptCat](https://scriptcat.org), [Tampermonkey](https://www.tampermonkey.net) or [Violentmonkey](https://violentmonkey.github.io)
+2. Click **[Install](https://raw.githubusercontent.com/OmiChrome/Userscripts/main/github-repo-size/github-repo-size.user.js)** and confirm
+3. Open any repository on GitHub 🎉
 
 ## 🌗 Fits right in
 
